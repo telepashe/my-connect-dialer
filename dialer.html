@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>심플 다이얼러 워크스페이스</title>
+    <script src="https://cdn.jsdelivr.net/npm/amazon-connect-streams/release/connect-streams-min.js"></script>
+    
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; background-color: #f5f7fa; display: flex; flex-direction: column; height: 100vh; }
+        header { background-color: #1a232f; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; height: 40px; }
+        
+        #main-container { display: flex; flex: 1; padding: 20px; gap: 20px; align-items: flex-start; }
+        
+        /* 히든 CCP 영역 (숫자 패드를 완전히 가림) */
+        #ccp-panel { width: 0px; height: 0px; opacity: 0; pointer-events: none; overflow: hidden; }
+        #ccp-container { width: 100%; height: 100%; }
+        
+        /* 심플 다이얼러 컨트롤러 영역 */
+        #dialer-panel { flex: 1; background: white; padding: 25px; border-radius: 8px; border: 1px solid #ddd; box-shadow: 0 2px 5px rgba(0,0,0,0.05); display: flex; flex-direction: column; gap: 20px; }
+        
+        .section-title { margin: 0 0 5px 0; font-size: 16px; color: #1a232f; font-weight: bold; border-left: 4px solid #0073bb; padding-left: 8px; }
+        
+        /* 상태 변경 버튼 영역 스타일 */
+        .status-group { display: flex; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+        .btn-status { padding: 10px 20px; font-size: 14px; border: 1px solid #ccc; border-radius: 4px; cursor: pointer; font-weight: bold; background: #fff; color: #555; transition: all 0.2s; }
+        .btn-status.available { border-color: #2ec4b6; color: #2ec4b6; }
+        .btn-status.available:hover { background: #2ec4b6; color: white; }
+        .btn-status.offline { border-color: #e71d36; color: #e71d36; }
+        .btn-status.offline:hover { background: #e71d36; color: white; }
+        .btn-status.break { border-color: #ff9f1c; color: #ff9f1c; }
+        .btn-status.break:hover { background: #ff9f1c; color: white; }
+        .btn-status.other { border-color: #9b5de5; color: #9b5de5; }
+        .btn-status.other:hover { background: #9b5de5; color: white; }
+        
+        /* 통화 제어 버튼 영역 스타일 */
+        .input-group { display: flex; gap: 10px; align-items: center; }
+        input[type="text"] { flex: 1; max-width: 300px; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px; font-weight: bold; color: #222; }
+        
+        button.action-btn { padding: 12px 24px; font-size: 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; transition: all 0.2s; }
+        
+        /* 전화 걸기 버튼 스타일 */
+        .btn-call { background: #0073bb; color: white; }
+        .btn-call:hover:not(:disabled) { background: #005a93; }
+        
+        /* 전화 받기 버튼 스타일 */
+        .btn-accept { background: #2ec4b6; color: white; }
+        .btn-accept:hover:not(:disabled) { background: #23a89d; }
+        .btn-accept.ringing { animation: blink 1s infinite; }
+        
+        /* 통화 종료 버튼 스타일 */
+        .btn-hangup { background: #e71d36; color: white; }
+        .btn-hangup:hover:not(:disabled) { background: #b81427; }
+        
+        /* 버튼 비활성화 스타일 */
+        button.action-btn:disabled {
+            background-color: #bdc3c7 !important;
+            color: #7f8c8d !important;
+            cursor: not-allowed !important;
+            box-shadow: none !important;
+            animation: none !important;
+        }
+        
+        @keyframes blink {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        
+        /* 로그 확인 영역 */
+        #log-box { background: #1e1e1e; color: #4af626; padding: 12px; border-radius: 6px; font-family: monospace; font-size: 12px; height: 180px; overflow-y: auto; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div><strong>로고</strong> 부가기능 - 심플 다이얼러</div>
+        <div id="agent-status" style="font-weight: bold; color: #ff9900;">상태: 연결 대기 중...</div>
+    </header>
+
+    <div id="main-container">
+        <div id="ccp-panel">
+            <div id="ccp-container"></div>
+        </div>
+
+        <div id="dialer-panel">
+            
+            <div>
+                <h3 class="section-title">상태 변경</h3>
+                <div class="status-group">
+                    <button class="btn-status available" onclick="changeAgentState('Available')">🟢 대기 (Available)</button>
+                    <button class="btn-status break" onclick="changeAgentState('휴식')">🟡 휴식</button>
+                    <button class="btn-status other" onclick="changeAgentState('타업무')">🟣 타업무</button>
+                    <button class="btn-status offline" onclick="changeAgentState('Offline')">🔴 오프라인 (Offline)</button>
+                </div>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 5px 0;">
+
+            <div>
+                <h3 class="section-title">전화 제어 (Call Control)</h3>
+                <div class="input-group">
+                    <input type="text" id="phone-input" placeholder="01012345678" value="010">
+                    
+                    <button class="action-btn btn-call" id="btn-make-call" onclick="makeOutboundCall()">전화 걸기 (Call)</button>
+                    <button class="action-btn btn-accept" id="btn-accept-call" onclick="acceptIncomingCall()" disabled>📞 전화 받기 (Accept)</button>
+                    <button class="action-btn btn-hangup" id="btn-hangup-call" onclick="hangupCall()" disabled>🛑 통화 종료 (Hangup)</button>
+                </div>
+            </div>
+            
+            <div>
+                <div style="font-size: 13px; color: #666; margin-bottom: 5px; font-weight: bold;">다이얼러 로그</div>
+                <div id="log-box">=== 시스템 대기 중 ===</div>
+            </div>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+    const ccpUrl = "https://refine-aicc-poc.my.connect.aws/ccp-v2/"; 
+    let currentAgent = null;
+
+    function cleanString(str) {
+        return str ? str.replace(/\s+/g, '').toLowerCase() : '';
+    }
+
+    function dialLog(msg) {
+        const now = new Date();
+        const timeStr = now.toTimeString().split(' ')[0];
+        const box = document.getElementById('log-box');
+        if(box) box.innerText = `[${timeStr}] ${msg}\n` + box.innerText;
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        try {
+            connect.core.initCCP(document.getElementById("ccp-container"), {
+                ccpUrl: ccpUrl,
+                loginPopup: true,
+                loginPopupAutoClose: true,
+                region: "ap-northeast-2",
+                softphone: { allowFramedSoftphone: true }
+            });
+            dialLog("✅ 다이얼러 시스템 초기화 완료");
+        } catch (err) {
+            dialLog("❌ 초기화 에러: " + err.message);
+        }
+
+        // 상담원 관련 리스너
+        connect.agent(function(agent) {
+            currentAgent = agent;
+            document.getElementById("agent-status").innerText = "상태: " + agent.getState().name;
+            
+            agent.onStateChange(function(agentStateChange) {
+                document.getElementById("agent-status").innerText = "상태: " + agentStateChange.newState;
+                dialLog(`🔄 상담원 상태 변경됨 ➔ ${agentStateChange.newState}`);
+            });
+        });
+
+        // 통화 제어 상태 감지 리스너
+        connect.contact(function(contact) {
+            const isInbound = contact.isInbound();
+
+            // 1. 전화 연결 신호 발생 시 (Connecting)
+            contact.onConnecting(function(c) {
+                if (isInbound) {
+                    dialLog("🔔 [인바운드] 외부에서 실제 전화가 들어오고 있습니다...");
+                    document.getElementById("btn-make-call").disabled = true;
+                    
+                    const acceptBtn = document.getElementById("btn-accept-call");
+                    acceptBtn.disabled = false;
+                    acceptBtn.className += " ringing";
+                    
+                    document.getElementById("btn-hangup-call").disabled = true;
+                } else {
+                    dialLog("📤 [아웃바운드] 고객에게 전화를 거는 중입니다...");
+                    document.getElementById("btn-make-call").disabled = true;
+                    document.getElementById("btn-accept-call").disabled = true;
+                    document.getElementById("btn-hangup-call").disabled = false;
+                }
+            });
+
+            // 2. 전화 연결 성공 및 통화 중 상태 (Connected)
+            contact.onAccepted(function(c) {
+                dialLog("▶️ 통화가 연결되었습니다 (Accepted)");
+                document.getElementById("btn-make-call").disabled = true;
+                
+                const acceptBtn = document.getElementById("btn-accept-call");
+                acceptBtn.disabled = true;
+                acceptBtn.className = acceptBtn.className.replace(" ringing", "");
+                
+                document.getElementById("btn-hangup-call").disabled = false;
+            });
+
+            // 3. 통화 종료 후 초기화 (Ended)
+            contact.onEnded(function() {
+                dialLog("⏹️ 통화가 완전히 종료되었습니다 (Ended)");
+                
+                document.getElementById("btn-make-call").disabled = false;
+                
+                const acceptBtn = document.getElementById("btn-accept-call");
+                acceptBtn.disabled = true;
+                acceptBtn.className = acceptBtn.className.replace(" ringing", "");
+                
+                document.getElementById("btn-hangup-call").disabled = true;
+            });
+        });
+    });
+
+    // 최우선 강제 수신 실행 함수
+    function acceptIncomingCall() {
+        dialLog("📲 [동작 수행] 전화 받기 버튼 클릭됨");
+        if (!currentAgent) {
+            dialLog("❌ 오류: 상담원 객체가 활성화되지 않았습니다.");
+            return;
+        }
+
+        try {
+            const contacts = currentAgent.getContacts();
+            dialLog(`📡 실시간 활성 회선 검색 중... (발견된 회선 수: ${contacts.length}개)`);
+
+            if (contacts.length === 0) {
+                dialLog("❌ 오류: 수신 가능한 실시간 회선 세션이 존재하지 않습니다.");
+                return;
+            }
+
+            const activeContact = contacts[0];
+
+            if (activeContact && typeof activeContact.accept === 'function') {
+                dialLog("⚡ 최상위 통화 객체(Contact)를 제어하여 전화를 강제 수락(Accept)합니다...");
+                activeContact.accept({
+                    success: function() { dialLog("✅ [성공] 통화 강제 수신 명령이 서버에 성공적으로 반영되었습니다."); },
+                    failure: function(err) { dialLog("❌ [실패] 최상위 수신 명령 거부됨: " + JSON.stringify(err)); }
+                });
+            } else {
+                dialLog("❌ 오류: 활성 통화 세션은 잡혔으나 시스템 내부 accept 모듈이 올바르지 않습니다.");
+            }
+        } catch (e) {
+            dialLog("❌ 예외 에러 발생: " + e.message);
+        }
+    }
+
+    // 동적 회선 조회를 이용한 통화 끊기 함수
+    function hangupCall() {
+        dialLog("🔌 [동작 수행] 통화 종료 버튼 클릭됨");
+        if (!currentAgent) return;
+
+        try {
+            const contacts = currentAgent.getContacts();
+            if (contacts.length > 0) {
+                const conn = contacts[0].getAgentConnection();
+                if (conn) {
+                    dialLog("🔗 활성 통화선을 강제 종료(Disconnect)합니다...");
+                    conn.destroy({
+                        success: function() { dialLog("✅ [성공] 통화선이 안전하게 차단되었습니다."); },
+                        failure: function() { dialLog("❌ [실패] 통화 종료 명령 처리 실패"); }
+                    });
+                }
+            } else {
+                dialLog("❌ 끊을 수 있는 활성 통화 회선이 없습니다.");
+            }
+        } catch (e) {
+            dialLog("❌ 종료 중 에러 발생: " + e.message);
+        }
+    }
+
+    // 상담원 상태 변경 기능
+    function changeAgentState(stateName) {
+        if (!currentAgent) { alert("상담원 정보가 로드되지 않았습니다."); return; }
+        const routableStates = currentAgent.getAgentStates();
+        const currentStateName = currentAgent.getState().name;
+        
+        if (cleanString(currentStateName) === cleanString(stateName)) {
+            dialLog(`ℹ️ 이미 현재 상태가 '${currentStateName}' 상태입니다.`);
+            return;
+        }
+
+        let targetState = routableStates.find(s => {
+            if (cleanString(stateName) === 'available') {
+                return s.type === connect.AgentStateType.ROUTABLE || cleanString(s.name) === 'available';
+            } else if (cleanString(stateName) === 'offline') {
+                return s.type === connect.AgentStateType.OFFLINE || cleanString(s.name) === 'offline';
+            }
+            return cleanString(s.name) === cleanString(stateName);
+        });
+
+        if (targetState) {
+            currentAgent.setState(targetState, {
+                success: function() { dialLog(`✅ 성공적으로 '${targetState.name}' 상태로 전환 요청되었습니다.`); },
+                failure: function() { dialLog(`❌ '${targetState.name}' 상태 전환 실패`); }
+            });
+        }
+    }
+
+    // 아웃바운드 전화 걸기 기능
+    function makeOutboundCall() {
+        let rawInput = document.getElementById('phone-input').value;
+        let cleanedInput = rawInput.replace(/[- ]/g, "");
+        
+        if(!cleanedInput || cleanedInput === "010") {
+            alert("정확한 전화번호를 입력해주세요.");
+            return;
+        }
+
+        let formattedNumber = cleanedInput;
+        if (cleanedInput.startsWith("0")) {
+            formattedNumber = "+82" + cleanedInput.substring(1);
+        }
+
+        dialLog(`📲 외부 발신 시도 중 ➔ 입력번호: ${rawInput} (내부 전송 규격: ${formattedNumber})`);
+
+        if (currentAgent) {
+            const endpoint = connect.Endpoint.byPhoneNumber(formattedNumber);
+            currentAgent.connect(endpoint, {
+                success: function() { 
+                    dialLog("✅ 발신 연결 성공");
+                },
+                failure: function() { 
+                    dialLog("❌ 발신 실패"); 
+                    alert("발신 실패! 상담원 상태를 확인하세요.");
+                }
+            });
+        }
+    }
+    </script>
+</body>
+</html>
