@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>Custom Agent Workspace</title>
+    <script src="https://cdn.jsdelivr.net/npm/amazon-connect-streams/release/connect-streams-min.js"></script>
+    
+    <style>
+        body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; display: flex; flex-direction: column; height: 100vh; background-color: #f5f7fa; }
+        header { background-color: #1a232f; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; height: 40px; }
+        #workspace { display: flex; flex: 1; overflow: hidden; }
+        
+        #left-panel { width: 320px; min-width: 320px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
+        #ccp-container { flex: 1; }
+        
+        #center-panel { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; }
+        .info-card { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border-bottom: 1px solid #eee; padding: 10px 8px; text-align: left; font-size: 14px; }
+        th { color: #666; font-weight: bold; width: 30%; background-color: #f9fafb; }
+        
+        #log-container { 
+            margin-top: 20px; 
+            background: #1e1e1e; 
+            color: #4af626; 
+            padding: 15px; 
+            border-radius: 8px; 
+            font-family: 'Courier New', Courier, monospace; 
+            font-size: 13px; 
+            min-height: 250px; 
+            max-height: 300px;
+            overflow-y: auto; 
+            box-shadow: inset 0 2px 6px rgba(0,0,0,0.6); 
+            line-height: 1.5;
+        }
+
+        #right-panel { width: 350px; min-width: 350px; background: white; border-left: 1px solid #ddd; }
+        #incoming-call-popup { display: none; position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: #ff9900; color: white; padding: 15px 30px; border-radius: 30px; font-size: 18px; font-weight: bold; z-index: 9999; }
+    </style>
+</head>
+<body>
+
+    <div id="incoming-call-popup">📞 새로운 전화가 들어오고 있습니다!</div>
+
+    <header>
+        <div><strong>로고</strong> 커스텀 작업 공간</div>
+        <div id="agent-status">상태: 연결 대기 중...</div>
+    </header>
+
+    <div id="workspace">
+        <div id="left-panel">
+            <div id="ccp-container"></div>
+        </div>
+
+        <div id="center-panel">
+            <h2>고객 프로필</h2>
+            <div class="info-card">
+                <h3>IVR 수신 정보 (Contact Attributes)</h3>
+                <table>
+                    <tr><th>고객 이름</th><td id="info-name">-</td></tr>
+                    <tr><th>전화번호</th><td id="info-phone">-</td></tr>
+                    <tr><th>고객 위험 등급</th><td id="info-risk-level">-</td></tr>
+                    <tr><th>대출 유형</th><td id="info-loan-type">-</td></tr>
+                    <tr><th>초기 유입 유형</th><td id="info-call-type">-</td></tr>
+                    
+                    <tr><th>콜 ID (Task ID)</th><td id="info-task-id">-</td></tr>
+                    <tr><th>사건 번호 (Case ID)</th><td id="info-case-id">-</td></tr>
+                    <tr><th>은행명</th><td id="info-bank-name">-</td></tr>
+                    <tr><th>물건지 주소</th><td id="info-address">-</td></tr>
+                    <tr><th>진행 상태</th><td id="info-status">-</td></tr>
+                    
+                    <tr><th>임차인 / 임대인</th><td id="info-parties">-</td></tr>
+                    <tr><th>조사 일정</th><td id="info-schedule">-</td></tr>
+                    <tr><th>조사원 이름</th><td id="info-investigator">-</td></tr>
+                    
+                    <tr><th>AI 판단 고객의도</th><td id="info-customer-intent">-</td></tr>
+                    <tr><th>상담원 연결 사유</th><td id="info-escalation-reason">-</td></tr>
+                    <tr><th>AI 대화 요약</th><td id="info-conversation-summary">-</td></tr>
+                </table>
+            </div>
+            
+            <div id="log-container">
+                <div style="color:#aaa; margin-bottom:10px; font-weight:bold; border-bottom:1px solid #444; padding-bottom:5px;">=== 시스템 로그 ===</div>
+                <div id="log"></div>
+            </div>
+        </div>
+
+        <div id="right-panel">
+            <iframe 
+                id="amazon-q-container" 
+                src="https://refine-aicc-poc.my.connect.aws/wisdom-v2/" 
+                style="width: 100%; height: 100%; border: none;">
+            </iframe>
+        </div>
+    </div>
+
+    <script type="text/javascript">
+    const ccpUrl = "https://refine-aicc-poc.my.connect.aws/ccp-v2/"; 
+
+    function log(message) {
+        const now = new Date();
+        const timeString = now.toTimeString().split(' ')[0]; 
+        const logBox = document.getElementById('log');
+        const formattedMessage = `[${timeString}] ${message}`;
+        if(logBox) logBox.innerText = formattedMessage + "\n" + logBox.innerText;
+        console.log(formattedMessage);
+    }
+
+    document.addEventListener("DOMContentLoaded", function() {
+        try {
+            connect.core.initCCP(document.getElementById("ccp-container"), {
+                ccpUrl: ccpUrl,
+                loginPopup: true,
+                loginPopupAutoClose: true,
+                region: "ap-northeast-2",
+                softphone: { allowFramedSoftphone: true }
+            });
+            log("✅ initCCP 초기화 완료");
+        } catch (err) {
+            log("❌ 초기화 에러: " + err.message);
+        }
+
+        const popup = document.getElementById("incoming-call-popup");
+        let hasMappedData = false; 
+
+        connect.contact(function(contact) {
+            log("📡 Contact 이벤트 리스너 등록됨");
+
+            function updateCustomerProfile(c) {
+                if (hasMappedData) return; 
+                try {
+                    log("🔍 고객 정보 추출 시도...");
+                    const attributes = c.getAttributes();
+
+                    document.getElementById("info-name").innerText = attributes.customerName ? attributes.customerName.value : "-";
+                    
+                    let phoneNumber = "-";
+                    if (attributes.phoneNumber) { phoneNumber = attributes.phoneNumber.value; } 
+                    else { try { phoneNumber = c.getInitialConnection().getEndpoint().phoneNumber; } catch(e) {} }
+                    document.getElementById("info-phone").innerText = phoneNumber;
+                    
+                    document.getElementById("info-risk-level").innerText = attributes.riskLevel ? attributes.riskLevel.value : "-";
+                    document.getElementById("info-loan-type").innerText = attributes.loanType ? attributes.loanType.value : "-";
+                    document.getElementById("info-call-type").innerText = attributes.callType ? attributes.callType.value : "-";
+
+                    document.getElementById("info-task-id").innerText = attributes.taskId ? attributes.taskId.value : "-";
+                    document.getElementById("info-case-id").innerText = attributes.caseId ? attributes.caseId.value : "-";
+                    document.getElementById("info-bank-name").innerText = attributes.bankName ? attributes.bankName.value : "-";
+                    document.getElementById("info-address").innerText = attributes.address ? attributes.address.value : "-";
+                    document.getElementById("info-status").innerText = attributes.status ? attributes.status.value : "-";
+
+                    let tenant = attributes.tenantName ? attributes.tenantName.value : "";
+                    let landlord = attributes.landlordName ? attributes.landlordName.value : "";
+                    document.getElementById("info-parties").innerText = (tenant || landlord) ? `임차: ${tenant || '-'} / 임대: ${landlord || '-'}` : "-";
+                    
+                    let sDate = attributes.scheduledDate ? attributes.scheduledDate.value : "";
+                    let sTime = attributes.scheduledTime ? attributes.scheduledTime.value : "";
+                    document.getElementById("info-schedule").innerText = (sDate || sTime) ? `${sDate} ${sTime}`.trim() : "-";
+                    
+                    document.getElementById("info-investigator").innerText = attributes.investigatorName ? attributes.investigatorName.value : "-";
+                    document.getElementById("info-customer-intent").innerText = attributes.customerIntent ? attributes.customerIntent.value : "-";
+                    document.getElementById("info-escalation-reason").innerText = attributes.escalationReason ? attributes.escalationReason.value : "-";
+                    document.getElementById("info-conversation-summary").innerText = attributes.conversationSummary ? attributes.conversationSummary.value : "-";
+                    
+                    log("✅ 고객 정보 화면 매핑 완료");
+                    hasMappedData = true; 
+                } catch (e) {
+                    log("❌ 매핑 중 에러 발생: " + e.message);
+                }
+            }
+
+            contact.onRefresh(function(c) {
+                const state = c.getStatus().type;
+                if (state === connect.ContactStatusType.CONNECTING || state === connect.ContactStatusType.CONNECTED) {
+                    updateCustomerProfile(c);
+                }
+            });
+
+            contact.onConnecting(function(c) {
+                log("▶️ 상태: Connecting (전화 들어옴)");
+                if(popup) popup.style.display = "block";
+                updateCustomerProfile(c);
+            });
+
+            contact.onAccepted(function(c) {
+                log("▶️ 상태: Accepted (통화 시작)");
+                if(popup) popup.style.display = "none";
+            });
+            
+            contact.onEnded(function() {
+                log("⏹️ 상태: Ended (통화 종료, 화면 초기화)");
+                if(popup) popup.style.display = "none";
+                hasMappedData = false; 
+                
+                const fields = [
+                    "info-name", "info-phone", "info-risk-level", "info-loan-type", "info-call-type",
+                    "info-task-id", "info-case-id", "info-bank-name", "info-address", "info-status",
+                    "info-parties", "info-schedule", "info-investigator", 
+                    "info-customer-intent", "info-escalation-reason", "info-conversation-summary"
+                ];
+                fields.forEach(id => {
+                    const el = document.getElementById(id);
+                    if(el) el.innerText = "-";
+                });
+            });
+        });
+
+        connect.agent(function(agent) {
+            agent.onStateChange(function(agentStateChange) {
+                document.getElementById("agent-status").innerText = "상태: " + agentStateChange.newState;
+            });
+        });
+    });
+    </script>
+</body>
+</html>
