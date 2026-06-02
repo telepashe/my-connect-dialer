@@ -8,8 +8,19 @@
     <style>
         body { margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, sans-serif; display: flex; flex-direction: column; height: 100vh; background-color: #f5f7fa; }
         header { background-color: #1a232f; color: white; padding: 10px 20px; display: flex; justify-content: space-between; align-items: center; height: 40px; }
-        #workspace { display: flex; flex: 1; overflow: hidden; }
         
+        .auth-controls { display: flex; gap: 10px; align-items: center; }
+        .btn-auth { padding: 6px 14px; font-size: 13px; font-weight: bold; border-radius: 4px; border: none; cursor: pointer; transition: background 0.2s; }
+        .btn-login { background: #2ec4b6; color: white; }
+        .btn-login:hover { background: #23a89d; }
+        .btn-logout { background: #e71d36; color: white; }
+        .btn-logout:hover { background: #b81427; }
+
+        #workspace-wrapper { display: flex; flex: 1; position: relative; overflow: hidden; }
+        #workspace { display: flex; flex: 1; width: 100%; height: 100%; }
+        
+        #login-overlay { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: rgba(255, 255, 255, 0.85); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 50; font-weight: bold; font-size: 20px; color: #333; backdrop-filter: blur(3px); }
+
         #left-panel { width: 320px; min-width: 320px; background: white; border-right: 1px solid #ddd; display: flex; flex-direction: column; }
         #ccp-container { flex: 1; }
         
@@ -44,58 +55,69 @@
 
     <header>
         <div><strong>로고</strong> 커스텀 작업 공간</div>
-        <div id="agent-status">상태: 연결 대기 중...</div>
+        <div class="auth-controls">
+            <div id="agent-status" style="font-weight: bold; color: #ff9900; margin-right: 10px;">상태: 대기 중...</div>
+            <button id="btn-header-login" class="btn-auth btn-login" onclick="manualLogin()">로그인</button>
+            <button id="btn-header-logout" class="btn-auth btn-logout" onclick="manualLogout()" style="display: none;">로그아웃</button>
+        </div>
     </header>
 
-    <div id="workspace">
-        <div id="left-panel">
-            <div id="ccp-container"></div>
+    <div id="workspace-wrapper">
+        <div id="login-overlay">
+            <div id="overlay-msg">시스템을 사용하려면 상단의 '로그인' 버튼을 클릭하세요.</div>
         </div>
 
-        <div id="center-panel">
-            <h2>고객 프로필</h2>
-            <div class="info-card">
-                <h3>IVR 수신 정보 (Contact Attributes)</h3>
-                <table>
-                    <tr><th>고객 이름</th><td id="info-name">-</td></tr>
-                    <tr><th>전화번호</th><td id="info-phone">-</td></tr>
-                    <tr><th>고객 위험 등급</th><td id="info-risk-level">-</td></tr>
-                    <tr><th>대출 유형</th><td id="info-loan-type">-</td></tr>
-                    <tr><th>초기 유입 유형</th><td id="info-call-type">-</td></tr>
-                    
-                    <tr><th>콜 ID (Task ID)</th><td id="info-task-id">-</td></tr>
-                    <tr><th>사건 번호 (Case ID)</th><td id="info-case-id">-</td></tr>
-                    <tr><th>은행명</th><td id="info-bank-name">-</td></tr>
-                    <tr><th>물건지 주소</th><td id="info-address">-</td></tr>
-                    <tr><th>진행 상태</th><td id="info-status">-</td></tr>
-                    
-                    <tr><th>임차인 / 임대인</th><td id="info-parties">-</td></tr>
-                    <tr><th>조사 일정</th><td id="info-schedule">-</td></tr>
-                    <tr><th>조사원 이름</th><td id="info-investigator">-</td></tr>
-                    
-                    <tr><th>AI 판단 고객의도</th><td id="info-customer-intent">-</td></tr>
-                    <tr><th>상담원 연결 사유</th><td id="info-escalation-reason">-</td></tr>
-                    <tr><th>AI 대화 요약</th><td id="info-conversation-summary">-</td></tr>
-                </table>
+        <div id="workspace">
+            <div id="left-panel">
+                <div id="ccp-container"></div>
             </div>
-            
-            <div id="log-container">
-                <div style="color:#aaa; margin-bottom:10px; font-weight:bold; border-bottom:1px solid #444; padding-bottom:5px;">=== 시스템 로그 ===</div>
-                <div id="log"></div>
-            </div>
-        </div>
 
-        <div id="right-panel">
-            <iframe 
-                id="amazon-q-container" 
-                src="https://refine-aicc-poc.my.connect.aws/wisdom-v2/" 
-                style="width: 100%; height: 100%; border: none;">
-            </iframe>
+            <div id="center-panel">
+                <h2>고객 프로필</h2>
+                <div class="info-card">
+                    <h3>IVR 수신 정보 (Contact Attributes)</h3>
+                    <table>
+                        <tr><th>고객 이름</th><td id="info-name">-</td></tr>
+                        <tr><th>전화번호</th><td id="info-phone">-</td></tr>
+                        <tr><th>고객 위험 등급</th><td id="info-risk-level">-</td></tr>
+                        <tr><th>대출 유형</th><td id="info-loan-type">-</td></tr>
+                        <tr><th>초기 유입 유형</th><td id="info-call-type">-</td></tr>
+                        
+                        <tr><th>콜 ID (Task ID)</th><td id="info-task-id">-</td></tr>
+                        <tr><th>사건 번호 (Case ID)</th><td id="info-case-id">-</td></tr>
+                        <tr><th>은행명</th><td id="info-bank-name">-</td></tr>
+                        <tr><th>물건지 주소</th><td id="info-address">-</td></tr>
+                        <tr><th>진행 상태</th><td id="info-status">-</td></tr>
+                        
+                        <tr><th>임차인 / 임대인</th><td id="info-parties">-</td></tr>
+                        <tr><th>조사 일정</th><td id="info-schedule">-</td></tr>
+                        <tr><th>조사원 이름</th><td id="info-investigator">-</td></tr>
+                        
+                        <tr><th>AI 판단 고객의도</th><td id="info-customer-intent">-</td></tr>
+                        <tr><th>상담원 연결 사유</th><td id="info-escalation-reason">-</td></tr>
+                        <tr><th>AI 대화 요약</th><td id="info-conversation-summary">-</td></tr>
+                    </table>
+                </div>
+                
+                <div id="log-container">
+                    <div style="color:#aaa; margin-bottom:10px; font-weight:bold; border-bottom:1px solid #444; padding-bottom:5px;">=== 시스템 로그 ===</div>
+                    <div id="log"></div>
+                </div>
+            </div>
+
+            <div id="right-panel">
+                <iframe 
+                    id="amazon-q-container" 
+                    style="width: 100%; height: 100%; border: none;">
+                </iframe>
+            </div>
         </div>
     </div>
 
     <script type="text/javascript">
     const ccpUrl = "https://refine-aicc-poc.my.connect.aws/ccp-v2/"; 
+    let currentAgent = null;
+    let isInitialized = false;
 
     function log(message) {
         const now = new Date();
@@ -107,31 +129,110 @@
     }
 
     document.addEventListener("DOMContentLoaded", function() {
+        const isLoggedOut = sessionStorage.getItem("ccp_logged_out") === "true";
+        
+        if (!isLoggedOut) {
+            log("🔄 이전 세션 확인 중... (새로고침 감지)");
+            document.getElementById("overlay-msg").innerText = "세션 확인 중...";
+            initAmazonConnect(); 
+        } else {
+            log("ℹ️ 로그아웃 상태입니다. '로그인' 버튼을 누르세요.");
+        }
+    });
+
+    function manualLogin() {
+        sessionStorage.removeItem("ccp_logged_out");
+        
+        if (!isInitialized) {
+            log("🔄 시스템 인스턴스 초기화 중...");
+            initAmazonConnect();
+            setTimeout(() => { openPopup(); }, 300);
+        } else {
+            log("🔄 로그인 팝업 창을 호출합니다.");
+            openPopup();
+        }
+    }
+
+    function openPopup() {
+        const popupUrl = ccpUrl.endsWith('/') ? ccpUrl + 'login' : ccpUrl + '/login';
+        window.open(popupUrl, 'AmazonConnectLoginPopup', 'width=500,height=600');
+    }
+
+    function manualLogout() {
+        log("⚠️ 로그아웃 처리를 시작합니다...");
+        sessionStorage.setItem("ccp_logged_out", "true");
+        
+        if (currentAgent) {
+            try {
+                const states = currentAgent.getAgentStates();
+                const offlineState = states.find(s => s.type === connect.AgentStateType.OFFLINE);
+                if (offlineState) {
+                    log("🔴 오프라인 상태로 변경 후 화면을 초기화합니다.");
+                    currentAgent.setState(offlineState, {
+                        success: function() { window.location.reload(); },
+                        failure: function() { window.location.reload(); }
+                    });
+                    return;
+                }
+            } catch(e) { console.error(e); }
+        }
+        window.location.reload();
+    }
+
+    function initAmazonConnect() {
         try {
             connect.core.initCCP(document.getElementById("ccp-container"), {
                 ccpUrl: ccpUrl,
-                loginPopup: true,
-                loginPopupAutoClose: true,
+                loginPopup: false, 
                 region: "ap-northeast-2",
                 softphone: { allowFramedSoftphone: true }
             });
-            log("✅ initCCP 초기화 완료");
+            isInitialized = true;
+            setupConnectStreams();
         } catch (err) {
             log("❌ 초기화 에러: " + err.message);
         }
+    }
 
+    function setupConnectStreams() {
         const popup = document.getElementById("incoming-call-popup");
         let hasMappedData = false; 
 
         connect.contact(function(contact) {
-            log("📡 Contact 이벤트 리스너 등록됨");
-
-            function updateCustomerProfile(c) {
-                if (hasMappedData) return; 
+            function updateCustomerProfile(c) { 
                 try {
-                    log("🔍 고객 정보 추출 시도...");
                     const attributes = c.getAttributes();
+					
+                    // 💡 [수정] 한 통의 전화당 디버그 로그가 '최초 1회만' 찍히도록 방어선 아래로 이동시켰습니다.
+					if (hasMappedData) return;
+					
+                    log("📦 [디버그] 수신된 속성 목록: " + Object.keys(attributes).join(", "));
+                    console.log("📦 [F12 전용 상세 디버그] 원본 속성 데이터 전체:", attributes);
+                    log("🔍 고객 정보 및 Lex/Connect 연결정보 추출 시도...");
 
+                    // 1. 콜 ID 강제 추출
+                    let connectContactId = c.getContactId(); 
+                    let finalTaskId = (attributes.taskId && attributes.taskId.value) ? attributes.taskId.value : connectContactId;
+                    document.getElementById("info-task-id").innerText = finalTaskId || "-";
+
+                    // 2. 초기 유입 유형 강제 추출
+                    let connectCallType = c.getType(); 
+                    let finalCallType = (attributes.callType && attributes.callType.value) ? attributes.callType.value : connectCallType;
+                    document.getElementById("info-call-type").innerText = finalCallType || "-";
+
+                    // 3. AI 판단 고객의도
+                    let lexIntent = attributes.customerIntent || attributes.inputTranscript;
+                    document.getElementById("info-customer-intent").innerText = (lexIntent && lexIntent.value) ? lexIntent.value : "-";
+
+                    // 4. 상담원 연결 사유
+                    let lexReason = attributes.escalationReason || attributes.reason;
+                    if (lexReason) {
+                        document.getElementById("info-escalation-reason").innerText = lexReason.value.trim() !== "" ? lexReason.value : "[백엔드 데이터 공란]";
+                    } else {
+                        document.getElementById("info-escalation-reason").innerText = "-";
+                    }
+
+                    // 5. Lambda 연동 파라미터 매핑
                     document.getElementById("info-name").innerText = attributes.customerName ? attributes.customerName.value : "-";
                     
                     let phoneNumber = "-";
@@ -141,9 +242,6 @@
                     
                     document.getElementById("info-risk-level").innerText = attributes.riskLevel ? attributes.riskLevel.value : "-";
                     document.getElementById("info-loan-type").innerText = attributes.loanType ? attributes.loanType.value : "-";
-                    document.getElementById("info-call-type").innerText = attributes.callType ? attributes.callType.value : "-";
-
-                    document.getElementById("info-task-id").innerText = attributes.taskId ? attributes.taskId.value : "-";
                     document.getElementById("info-case-id").innerText = attributes.caseId ? attributes.caseId.value : "-";
                     document.getElementById("info-bank-name").innerText = attributes.bankName ? attributes.bankName.value : "-";
                     document.getElementById("info-address").innerText = attributes.address ? attributes.address.value : "-";
@@ -158,8 +256,6 @@
                     document.getElementById("info-schedule").innerText = (sDate || sTime) ? `${sDate} ${sTime}`.trim() : "-";
                     
                     document.getElementById("info-investigator").innerText = attributes.investigatorName ? attributes.investigatorName.value : "-";
-                    document.getElementById("info-customer-intent").innerText = attributes.customerIntent ? attributes.customerIntent.value : "-";
-                    document.getElementById("info-escalation-reason").innerText = attributes.escalationReason ? attributes.escalationReason.value : "-";
                     document.getElementById("info-conversation-summary").innerText = attributes.conversationSummary ? attributes.conversationSummary.value : "-";
                     
                     log("✅ 고객 정보 화면 매핑 완료");
@@ -206,11 +302,23 @@
         });
 
         connect.agent(function(agent) {
+            currentAgent = agent;
+            log(`✅ 상담원 인증 세션 감지됨 ➔ 상담원: ${agent.getName()}`);
+            
+            document.getElementById("login-overlay").style.display = "none";
+            document.getElementById("btn-header-login").style.display = "none";
+            document.getElementById("btn-header-logout").style.display = "inline-block";
+            
+            document.getElementById("amazon-q-container").src = "https://refine-aicc-poc.my.connect.aws/wisdom-v2/";
+            
+            document.getElementById("agent-status").innerText = "상태: " + agent.getState().name;
+            document.getElementById("agent-status").style.color = "#00ff00";
+
             agent.onStateChange(function(agentStateChange) {
                 document.getElementById("agent-status").innerText = "상태: " + agentStateChange.newState;
             });
         });
-    });
+    }
     </script>
 </body>
 </html>
